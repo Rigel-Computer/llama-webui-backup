@@ -1,0 +1,61 @@
+# Example: Edge on Windows (Docker Desktop), profile "Default", WebUI on port 8080.
+#
+# Once:
+#   docker volume create llama-webui-backups
+# Start, from the repository root:
+#   docker compose -f docker/compose.example.yml up -d --build
+#
+# To add it to your own docker-compose.yml, copy the service and the
+# volumes block and point build.context to your clone of this repository.
+#
+# What the container can see: the IndexedDB of ALL websites in this browser
+# profile (read-only). What it can do with it: copy the WebUI folders into
+# the backup volume - nothing else. It has no network, so nothing can leave.
+
+services:
+  webui-backup:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        UID: "1000"             # Linux host: your `id -u`, if not 1000
+    restart: unless-stopped
+    network_mode: none          # no network at all
+    read_only: true             # container file system read-only
+    tmpfs: [/tmp]               # temporary copy before zipping
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      LLAMA_PORT: "8080"
+      LLAMA_BROWSER_ROOTS: "edge=/browser/edge"
+      # with Firefox as well:
+      # LLAMA_BROWSER_ROOTS: "edge=/browser/edge,firefox=/browser/firefox"
+      TZ: Europe/Berlin
+    volumes:
+      # Read side: the whole IndexedDB folder of the profile, read-only.
+      # Works whether or not a .blob folder exists, and keeps working when
+      # the browser recreates the WebUI folders. Cookies, passwords and
+      # history are not in here.
+      - type: bind
+        source: ${LOCALAPPDATA}/Microsoft/Edge/User Data/Default/IndexedDB
+        target: /browser/edge/Default/IndexedDB
+        read_only: true
+      # Linux host instead:
+      #   source: ${HOME}/.config/microsoft-edge/Default/IndexedDB
+      #
+      # Firefox (replace <profile> with your profile folder name):
+      # - type: bind
+      #   source: ${APPDATA}/Mozilla/Firefox/Profiles/<profile>/storage/default
+      #   target: /browser/firefox/<profile>/storage/default
+      #   read_only: true
+      #
+      # Write side: a Docker volume, no folder on the host.
+      - type: volume
+        source: llama-webui-backups
+        target: /backups
+
+volumes:
+  llama-webui-backups:
+    # Created by hand (docker volume create ...). "external" means Compose
+    # never creates or deletes it - not even with `docker compose down -v`.
+    external: true
